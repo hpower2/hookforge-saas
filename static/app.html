@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HookForge Console — Live Webhook Inspector &amp; DLQ Replay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="app-body">
+  <!-- AUTH VIEW -->
+  <section id="auth-view" class="auth-shell hidden">
+    <div class="auth-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <a href="/" class="brand">
+          <span class="brand-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </span>
+          <span>HookForge</span>
+        </a>
+        <a href="/" class="btn btn-ghost btn-sm">&larr; Home</a>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" id="tab-login" class="auth-tab active">Sign In</button>
+        <button type="button" id="tab-register" class="auth-tab">Create Workspace</button>
+      </div>
+
+      <div id="auth-error" class="alert-error hidden" style="margin-bottom:14px;"></div>
+
+      <form id="login-form" class="form-stack">
+        <div>
+          <label class="field-label" for="login-email">Work Email</label>
+          <input class="input" id="login-email" type="email" required placeholder="you@company.com" autocomplete="email" />
+        </div>
+        <div>
+          <label class="field-label" for="login-password">Password</label>
+          <input class="input" id="login-password" type="password" required placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Sign In to Console</button>
+      </form>
+
+      <form id="register-form" class="form-stack hidden">
+        <div>
+          <label class="field-label" for="reg-name">Full Name</label>
+          <input class="input" id="reg-name" type="text" required placeholder="Alex Rivera" autocomplete="name" />
+        </div>
+        <div>
+          <label class="field-label" for="reg-workspace">Workspace Name</label>
+          <input class="input" id="reg-workspace" type="text" placeholder="Acme Payments" />
+        </div>
+        <div>
+          <label class="field-label" for="reg-email">Work Email</label>
+          <input class="input" id="reg-email" type="email" required placeholder="alex@acme.io" autocomplete="email" />
+        </div>
+        <div>
+          <label class="field-label" for="reg-password">Password (min 8 chars)</label>
+          <input class="input" id="reg-password" type="password" required minlength="8" placeholder="At least 8 characters" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Create Free Workspace</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- CONSOLE VIEW -->
+  <div id="console-view" class="hidden" style="display:flex;flex-direction:column;height:100vh;">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="/" class="brand">
+          <span class="brand-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </span>
+          <span>HookForge</span>
+        </a>
+        <span style="color:var(--border-strong);">/</span>
+        <span id="ws-name" style="font-weight:500;font-size:13px;">Workspace</span>
+        <span id="ws-plan" class="pill pill-neutral" style="text-transform:uppercase;">FREE</span>
+        <span id="sse-indicator" class="pill pill-emerald" title="Real-time Server-Sent Events stream">
+          <span class="pulse-dot"></span>
+          <span id="sse-text">Live</span>
+        </span>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-chip">Events <strong id="kpi-total">0</strong></div>
+        <div class="kpi-chip">Verified <strong id="kpi-verified">100%</strong></div>
+        <div class="kpi-chip">Delivered <strong id="kpi-delivered">100%</strong></div>
+        <div class="kpi-chip">DLQ <strong id="kpi-dlq" style="color:var(--rose);">0</strong></div>
+        <button type="button" id="bulk-dlq-btn" class="btn btn-danger btn-sm hidden">Replay All DLQ</button>
+      </div>
+
+      <div class="topbar-right">
+        <a
+          id="app-upgrade-pro"
+          href="https://buy.polar.sh/polar_cl_GDqkUo0JxtjC8tMlVen6yXmZBGgek4DIT33Mn14jZld"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="btn btn-primary btn-sm"
+        >Upgrade Pro ($19/mo)</a>
+        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <!-- PANE 1: ENDPOINTS -->
+      <aside class="pane">
+        <div class="pane-header">
+          <span class="pane-title">Endpoints</span>
+          <button type="button" id="new-endpoint-btn" class="btn btn-primary btn-sm">+ New</button>
+        </div>
+        <div class="pane-scroll" id="endpoints-list"></div>
+      </aside>
+
+      <!-- PANE 2: LIVE EVENT FEED -->
+      <section class="pane">
+        <div class="pane-header">
+          <span class="pane-title">Live Event Feed</span>
+          <button type="button" id="refresh-events-btn" class="btn btn-ghost btn-sm">Refresh</button>
+        </div>
+        <div class="feed-filters">
+          <input id="event-search" class="input" type="search" placeholder="Search event ID, payload, endpoint..." style="padding:7px 10px;font-size:12.5px;" />
+          <div class="filter-pills" id="status-filters">
+            <button type="button" class="filter-pill active" data-filter="all">All</button>
+            <button type="button" class="filter-pill" data-filter="delivered">Delivered</button>
+            <button type="button" class="filter-pill" data-filter="retrying">Retrying</button>
+            <button type="button" class="filter-pill" data-filter="dlq">DLQ</button>
+            <button type="button" class="filter-pill" data-filter="invalid_sig">Invalid Sig</button>
+          </div>
+        </div>
+        <div class="pane-scroll" id="events-list"></div>
+      </section>
+
+      <!-- PANE 3: INSPECTOR -->
+      <main class="pane">
+        <div id="inspector-empty" class="inspector-empty">
+          <div style="font-size:15px;font-weight:600;color:var(--text);margin-bottom:6px;">Select a webhook event to inspect</div>
+          <p style="margin:0 0 18px;max-width:340px;font-size:13px;">
+            Send a POST request to any endpoint URL or click <strong>Fire Test</strong> on an endpoint to see live HMAC verification, JSON payload, headers, and delivery waterfall.
+          </p>
+        </div>
+
+        <div id="inspector-content" class="hidden" style="display:flex;flex-direction:column;height:100%;min-height:0;">
+          <div class="inspector-head">
+            <div class="inspector-title-row">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span id="insp-event-id" class="mono" style="font-weight:600;font-size:13.5px;">evt_...</span>
+                <span id="insp-status-pill" class="pill pill-emerald">delivered</span>
+                <span id="insp-provider-pill" class="pill pill-indigo">stripe</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" id="insp-replay-btn" class="btn btn-emerald btn-sm">1-Click Replay</button>
+                <button type="button" id="insp-curl-btn" class="btn btn-sm">Copy as cURL</button>
+                <button type="button" id="insp-copy-json-btn" class="btn btn-sm">Copy JSON</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:16px;font-size:12px;color:var(--text-muted);flex-wrap:wrap;">
+              <span id="insp-endpoint-name">Endpoint</span>
+              <span class="mono" id="insp-source-ip">IP</span>
+              <span id="insp-timestamp">Timestamp</span>
+            </div>
+            <div id="insp-sig-banner" class="sig-banner verified">
+              <span id="insp-sig-detail">Signature verified</span>
+              <span id="insp-sig-status" class="mono" style="font-size:11px;text-transform:uppercase;">VERIFIED</span>
+            </div>
+          </div>
+
+          <div class="inspector-tabs" id="insp-tabs">
+            <button type="button" class="insp-tab active" data-tab="payload">Payload</button>
+            <button type="button" class="insp-tab" data-tab="headers">Headers</button>
+            <button type="button" class="insp-tab" data-tab="waterfall">Delivery Waterfall (<span id="insp-del-count">0</span>)</button>
+          </div>
+
+          <div class="pane-scroll inspector-body">
+            <div id="tab-pane-payload">
+              <pre id="insp-payload-code" class="code-block"></pre>
+            </div>
+            <div id="tab-pane-headers" class="hidden">
+              <table class="kv-table"><tbody id="insp-headers-tbody"></tbody></table>
+            </div>
+            <div id="tab-pane-waterfall" class="hidden">
+              <div id="insp-waterfall-list"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ENDPOINT MODAL -->
+  <div id="endpoint-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="ep-modal-title">New Webhook Endpoint</h3>
+        <button type="button" id="ep-modal-close" class="btn btn-ghost btn-sm">&times;</button>
+      </div>
+      <div id="ep-modal-error" class="alert-error hidden" style="margin-bottom:12px;"></div>
+      <form id="ep-form" class="form-stack">
+        <input type="hidden" id="ep-form-id" />
+        <div>
+          <label class="field-label" for="ep-form-name">Endpoint Name</label>
+          <input class="input" id="ep-form-name" required placeholder="e.g. Stripe Billing Production" />
+        </div>
+        <div>
+          <label class="field-label" for="ep-form-provider">HMAC Signature Provider</label>
+          <select class="select" id="ep-form-provider">
+            <option value="stripe">Stripe (Stripe-Signature)</option>
+            <option value="github">GitHub (X-Hub-Signature-256)</option>
+            <option value="shopify">Shopify (X-Shopify-Hmac-Sha256)</option>
+            <option value="standard">Standard Webhooks / Polar</option>
+            <option value="custom">Custom HMAC-SHA256 (X-HookForge-Signature)</option>
+            <option value="none">None (Inspect Only)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="ep-form-secret">Signing Secret (leave blank to auto-generate)</label>
+          <input class="input mono" id="ep-form-secret" placeholder="whsec_..." />
+        </div>
+        <div>
+          <label class="field-label" for="ep-form-target">Forwarding Target URL (optional, SSRF-protected)</label>
+          <input class="input mono" id="ep-form-target" type="url" placeholder="https://api.yourdomain.com/webhooks/stripe" />
+        </div>
+        <div>
+          <label class="field-label" for="ep-form-retries">Max Automatic Retries (on 5xx / timeout)</label>
+          <input class="input" id="ep-form-retries" type="number" min="0" max="10" value="3" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+          <button type="button" id="ep-modal-cancel" class="btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Endpoint</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- FIRE TEST EVENT MODAL -->
+  <div id="test-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Fire Signed Test Webhook</h3>
+        <button type="button" id="test-modal-close" class="btn btn-ghost btn-sm">&times;</button>
+      </div>
+      <p style="margin:0 0 14px;font-size:13px;color:var(--text-secondary);">
+        Send an authentic provider-signed webhook payload to <strong id="test-modal-ep-name" style="color:var(--text);"></strong>.
+      </p>
+      <label class="sim-toggle" style="margin-bottom:18px;">
+        <input type="checkbox" id="test-tamper-checkbox" />
+        <span>Intentionally tamper HMAC signature (test invalid-signature detection)</span>
+      </label>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button type="button" id="test-modal-cancel" class="btn">Cancel</button>
+        <button type="button" id="test-modal-fire" class="btn btn-primary">Fire Test Webhook</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
